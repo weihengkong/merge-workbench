@@ -56,6 +56,16 @@ def open_with_default(path):
         subprocess.Popen(["xdg-open", path])
 
 
+def compute_ui_scale(root):
+    """按 Tk 对点字号的缩放比例换算画布坐标比例，保证两端布局一致。"""
+    try:
+        scaling = float(root.tk.call("tk", "scaling"))
+    except (tk.TclError, ValueError):
+        scaling = 96.0 / 72.0
+    scale = scaling / (96.0 / 72.0)
+    return max(1.0, min(scale, 2.0))
+
+
 class MergeWorkbenchView:
     branch_positions = (
         (BRANCH_PERSONAL, 92),
@@ -68,6 +78,8 @@ class MergeWorkbenchView:
         self.root = root
         self.controller = controller
         self.runs_root = runs_root
+        self.scale = compute_ui_scale(root)
+        self.offset_x = 0.0
         self.messages = queue.Queue()
         self.current_snapshot = None
         self.targets = []
@@ -103,7 +115,8 @@ class MergeWorkbenchView:
         panes.add(evidence, weight=2)
 
         self.canvas = tk.Canvas(
-            topology, height=460, bg="#eef3f8", highlightthickness=0)
+            topology, height=int(round(460 * self.scale)), bg="#eef3f8",
+            highlightthickness=0)
         topology.rowconfigure(0, weight=1)
         topology.columnconfigure(0, weight=1)
         hscroll = ttk.Scrollbar(
@@ -115,7 +128,9 @@ class MergeWorkbenchView:
         self.canvas.grid(row=0, column=0, sticky="nsew")
         vscroll.grid(row=0, column=1, sticky="ns")
         hscroll.grid(row=1, column=0, sticky="ew")
-        self.canvas.configure(scrollregion=(0, 0, 1080, 600))
+        self.canvas.configure(scrollregion=(
+            0, 0, int(round(1080 * self.scale)), int(round(600 * self.scale))))
+        self.canvas.bind("<Configure>", self._on_canvas_resize)
         self.canvas.bind("<MouseWheel>", self._scroll_canvas)
         self.canvas.bind("<Button-4>",
                          lambda event: self.canvas.yview_scroll(-3, "units"))
@@ -163,6 +178,17 @@ class MergeWorkbenchView:
         self.detail.grid(row=0, column=0, sticky="nsew")
         detail_scroll.grid(row=0, column=1, sticky="ns")
 
+    def _sx(self, value):
+        return self.offset_x + value * self.scale
+
+    def _sy(self, value):
+        return value * self.scale
+
+    def _on_canvas_resize(self, event):
+        if event.width != getattr(self, "_last_canvas_width", 0):
+            self._last_canvas_width = event.width
+            self.redraw()
+
     def _scroll_canvas(self, event):
         delta = event.delta
         if abs(delta) >= 120:
@@ -176,36 +202,48 @@ class MergeWorkbenchView:
         canvas = self.canvas
         self._update_actions()
         canvas.delete("all")
-        canvas.create_rectangle(20, 22, 262, 570, outline="#c5d1dc",
-                                dash=(4, 3))
-        canvas.create_text(30, 10, anchor="w", text="八张源表",
-                           fill="#334155", font=("Microsoft YaHei UI", 10, "bold"))
-        canvas.create_rectangle(358, 22, 650, 570, outline="#c5d1dc",
-                                dash=(4, 3))
-        canvas.create_text(368, 10, anchor="w", text="四个独立分支",
-                           fill="#334155", font=("Microsoft YaHei UI", 10, "bold"))
+        content_width = 1080 * self.scale
+        canvas_width = canvas.winfo_width()
+        if canvas_width <= 1:
+            canvas_width = content_width
+        self.offset_x = max(0.0, (canvas_width - content_width) / 2.0)
+        canvas.create_rectangle(
+            self._sx(20), self._sy(22), self._sx(286), self._sy(570),
+            outline="#c5d1dc", dash=(4, 3))
+        canvas.create_text(
+            self._sx(30), self._sy(10), anchor="w", text="八张源表",
+            fill="#334155", font=("Microsoft YaHei UI", 10, "bold"))
+        canvas.create_rectangle(
+            self._sx(358), self._sy(22), self._sx(650), self._sy(570),
+            outline="#c5d1dc", dash=(4, 3))
+        canvas.create_text(
+            self._sx(368), self._sy(10), anchor="w", text="四个独立分支",
+            fill="#334155", font=("Microsoft YaHei UI", 10, "bold"))
 
         source_centers = {}
         for index, spec in enumerate(SOURCE_SPECS):
             y = 48 + index * 65
-            source_centers[spec.code] = (282, y + 27)
+            source_centers[spec.code] = (self._sx(296), self._sy(y + 27))
         branch_centers = {}
         for branch_id, y in self.branch_positions:
-            branch_centers[branch_id] = (680, y + 28)
+            branch_centers[branch_id] = (self._sx(680), self._sy(y + 28))
             definition = self.controller.registry[branch_id]
             for code in definition.source_codes:
                 start = source_centers[code]
-                end = (branch_centers[branch_id][0] - 140,
-                       branch_centers[branch_id][1])
+                end = (self._sx(680 - 140), branch_centers[branch_id][1])
                 canvas.create_line(start[0], start[1], end[0], end[1],
                                    fill="#93a6b8", width=2, smooth=True)
 
         overdue_y = 270
-        canvas.create_line(680, overdue_y + 28, 792, overdue_y + 28,
-                           fill="#93a6b8", width=3, arrow="last")
+        canvas.create_line(
+            self._sx(680), self._sy(overdue_y + 28),
+            self._sx(792), self._sy(overdue_y + 28),
+            fill="#93a6b8", width=3, arrow="last")
         for branch_id, y in self.branch_positions:
-            canvas.create_line(680, y + 28, 700, overdue_y + 28,
-                               fill="#c0ccd8", width=1, smooth=True)
+            canvas.create_line(
+                self._sx(680), self._sy(y + 28),
+                self._sx(700), self._sy(overdue_y + 28),
+                fill="#c0ccd8", width=1, smooth=True)
 
         for index, spec in enumerate(SOURCE_SPECS):
             y = 48 + index * 65
@@ -217,17 +255,19 @@ class MergeWorkbenchView:
                 status += " · %d 行 · v%d" % (source.dataset.row_count,
                                                source.version)
             self._draw_card(
-                "source:" + spec.code, 28, y, 230, 54,
+                "source:" + spec.code, 28, y, 246, 54,
                 label, status, STATE_COLOR[state], 11,
                 reserve_right=52 if source else 0)
             if source:
-                left = 28 + 230 - 48
-                top = y + 35
+                left = self._sx(28 + 246 - 48)
+                top = self._sy(y + 35)
                 cancel_box = canvas.create_rectangle(
-                    left, top, left + 40, top + 15,
+                    left, top, left + 40 * self.scale,
+                    top + 15 * self.scale,
                     fill="#173b56", outline="#dbeafe", width=1)
                 cancel_text = canvas.create_text(
-                    left + 20, top + 8, text="取消", fill="white",
+                    left + 20 * self.scale, top + 8 * self.scale,
+                    text="取消", fill="white",
                     font=("Microsoft YaHei UI", 8))
                 for item in (cancel_box, cancel_text):
                     canvas.tag_bind(
@@ -259,27 +299,40 @@ class MergeWorkbenchView:
             "逾期清单", overdue_status, STATE_COLOR[overdue_state], 12)
 
         canvas.create_text(
-            792, 348, anchor="nw", width=235, fill="#475569",
+            self._sx(792), self._sy(348), anchor="nw",
+            width=235 * self.scale, fill="#475569",
             text="解锁条件：四张分支表均已基于当前源表成功生成。\n"
                  "替换任一源表后，受影响分支及本清单会立即标记为过期。")
         bounds = canvas.bbox("all")
         if bounds:
             canvas.configure(scrollregion=(
-                0, 0, max(1080, bounds[2] + 24),
-                max(600, bounds[3] + 24)))
+                0, 0,
+                max(int(round(1080 * self.scale)),
+                    bounds[2] + int(round(24 * self.scale))),
+                max(int(round(600 * self.scale)),
+                    bounds[3] + int(round(24 * self.scale)))))
 
     def _draw_card(self, tag, x, y, width, height, title, subtitle, color,
                    title_size, reserve_right=0):
+        left = self._sx(x)
+        top = self._sy(y)
+        card_width = width * self.scale
+        card_height = height * self.scale
+        pad = 12 * self.scale
+        text_width = card_width - 2 * pad - reserve_right * self.scale
         rectangle = self.canvas.create_rectangle(
-            x, y, x + width, y + height, fill=color, outline=color)
+            left, top, left + card_width, top + card_height,
+            fill=color, outline=color)
         title_item = self.canvas.create_text(
-            x + 12, y + 17, anchor="w", text=title, fill="white",
+            left + pad, top + 17 * self.scale, anchor="w", text=title,
+            fill="white",
             font=("Microsoft YaHei UI", title_size, "bold"),
-            width=width - 24 - reserve_right)
+            width=text_width)
         subtitle_item = self.canvas.create_text(
-            x + 12, y + 39, anchor="w", text=subtitle, fill="#e8f1f8",
+            left + pad, top + 39 * self.scale, anchor="w", text=subtitle,
+            fill="#e8f1f8",
             font=("Microsoft YaHei UI", 9),
-            width=width - 24 - reserve_right)
+            width=text_width)
         for item in (rectangle, title_item, subtitle_item):
             self.canvas.tag_bind(
                 item, "<Button-1>",
@@ -593,13 +646,14 @@ def run_app(base_dir):
     runs_root = os.path.join(base_dir, "runs")
     root = ttk.Window(themename="flatly",
                       title="拼表验证工作台")
+    scale = compute_ui_scale(root)
     screen_width = root.winfo_screenwidth()
     screen_height = root.winfo_screenheight()
-    width = min(1320, max(760, screen_width - 80))
-    height = min(900, max(560, screen_height - 130))
+    width = min(int(round(1320 * scale)), max(760, screen_width - 80))
+    height = min(int(round(900 * scale)), max(560, screen_height - 130))
     left = max(0, (screen_width - width) // 2)
     top = max(20, (screen_height - height) // 2)
     root.geometry("%dx%d+%d+%d" % (width, height, left, top))
-    root.minsize(760, 560)
+    root.minsize(int(round(760 * scale)), int(round(560 * scale)))
     MergeWorkbenchView(root, WorkbenchController(), runs_root)
     root.mainloop()
