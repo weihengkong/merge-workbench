@@ -33,7 +33,12 @@
 
 ## 安装与运行
 
-建议为本工具单独创建虚拟环境，避免修改其他项目的依赖。
+> **必须使用独立虚拟环境。** 禁止对全局/系统 Python 执行
+> `pip install -r merge_workbench/requirements.txt`：本工具锁定的
+> `pillow==9.5.0`、`openpyxl==3.1.3` 会降级全局包，影响其他项目
+> （例如 `pdfplumber`、`pikepdf` 等要求更高版本 Pillow 的库）。
+> 所有依赖安装与启动命令都必须通过下面虚拟环境内的解释器执行，
+> 不要直接使用 `python` / `pip`。
 
 ### Windows
 
@@ -45,6 +50,9 @@ mw_venv\Scripts\python.exe -m pip install -r merge_workbench\requirements.txt
 mw_venv\Scripts\python.exe run_merge_workbench.py
 ```
 
+若本机没有 Python 3.7，可把 `py -3.7` 换成 `python` 或 `py -3`（当前
+Python 3.11 已实测可用）。
+
 ### macOS / Linux
 
 ```bash
@@ -55,13 +63,17 @@ mw_venv/bin/python -m pip install -r merge_workbench/requirements.txt
 mw_venv/bin/python run_merge_workbench.py
 ```
 
-也可以在仓库根目录用模块方式启动：
+macOS / Linux 同样必须使用 `mw_venv/bin/python` 安装和启动；没有
+`python3.7` 时改用 `python3`。
+
+也可以在仓库根目录用虚拟环境解释器以模块方式启动：
 
 ```text
-python -m merge_workbench
+mw_venv\Scripts\python.exe -m merge_workbench
 ```
 
 程序根据自身文件位置确定运行目录，不依赖终端当前目录。
+`mw_venv/` 已写入 `.gitignore`，不要提交虚拟环境。
 
 ## 使用顺序
 
@@ -106,10 +118,10 @@ run_merge_workbench.py  桌面启动入口
 
 ## 运行测试
 
-在仓库根目录执行：
+在仓库根目录使用虚拟环境解释器执行：
 
 ```text
-python -m unittest discover -s merge_workbench/tests -t . -p "test_*.py"
+mw_venv\Scripts\python.exe -m unittest discover -s merge_workbench/tests -t . -p "test_*.py"
 ```
 
 测试使用内存和临时目录生成匿名小型数据，不依赖真实业务文件。不要提交

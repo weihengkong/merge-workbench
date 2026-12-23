@@ -7,6 +7,14 @@
 `openpyxl 3.1.3`、`ttkbootstrap 1.9.0` 与它要求的 `pillow 9.5.0`，不复用
 主项目要求 3.8 的依赖锁。
 
+## 环境与启动
+
+必须为本工具单独创建虚拟环境（如 `mw_venv`），并通过虚拟环境内的解释器
+安装依赖和启动；禁止对全局/系统 Python 执行 `pip install`。锁定的
+`pillow 9.5.0`、`openpyxl 3.1.3` 会降级全局版本，导致 `pdfplumber`、
+`pikepdf` 等依赖更高 Pillow 版本的项目冲突。启动与安装命令见仓库根目录
+`README.md` 的「安装与运行」。
+
 ## 模块契约
 
 - 领域层：源表代码、带来源行号的 `Record`、`Dataset`、步骤旁证、流水线定义
